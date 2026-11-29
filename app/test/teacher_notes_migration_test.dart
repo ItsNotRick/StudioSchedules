@@ -35,6 +35,6 @@ void main() {
     expect((await db.teacherNotesDao.getById(created.id))!.body, 'hello');
 
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.single, 3);
+    expect(version.data.values.single, 4);
   });
 }

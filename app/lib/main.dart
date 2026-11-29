@@ -10,6 +10,7 @@ import 'src/ui/views/genre_agenda_view.dart';
 import 'src/ui/views/my_week_view.dart';
 import 'src/ui/views/studio_columns_view.dart';
 import 'src/ui/views/teachers_view.dart';
+import 'src/ui/views/videos_view.dart';
 
 void main() {
   runApp(const ProviderScope(child: NYCStudioCalendarApp()));
@@ -19,7 +20,8 @@ enum CalendarViewType {
   genreAgenda('Genre Agenda', Icons.view_agenda_outlined),
   studioColumns('Studio Columns', Icons.view_column_outlined),
   myWeek('My Regimen', Icons.bookmark_added_outlined),
-  teachers('Teachers', Icons.people_outline);
+  teachers('Teachers', Icons.people_outline),
+  videos('Videos', Icons.video_library_outlined);
 
   const CalendarViewType(this.label, this.icon);
   final String label;
@@ -27,7 +29,7 @@ enum CalendarViewType {
 
   /// False for tabs that aren't a view of the calendar (no date strip,
   /// filters or Today button).
-  bool get isCalendar => this != teachers;
+  bool get isCalendar => this != teachers && this != videos;
 }
 
 class ActiveViewNotifier extends Notifier<CalendarViewType> {
@@ -166,6 +168,9 @@ class CalendarHomeScreen extends ConsumerWidget {
             ),
           (_, CalendarViewType.teachers) => const TeachersView(
               key: ValueKey('teachers'),
+            ),
+          (_, CalendarViewType.videos) => const VideosView(
+              key: ValueKey('videos'),
             ),
         },
       ),

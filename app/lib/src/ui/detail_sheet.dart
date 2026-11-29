@@ -6,6 +6,7 @@ import '../data/feed.dart';
 import '../domain/models.dart';
 import '../services/calendar_export_service.dart';
 import '../state/providers.dart';
+import 'class_videos.dart';
 import 'common.dart';
 import 'route_stack.dart';
 import 'teacher_notes.dart';
@@ -259,6 +260,7 @@ class _SessionDetail extends ConsumerWidget {
           listedName: session.instructor,
           displayName: session.instructor,
         ),
+        ClassVideosSection(session: session),
         _Section(
           'About this class',
           Text(
