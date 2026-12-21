@@ -3,11 +3,17 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/database/app_database.dart';
+import '../data/database/class_videos_dao.dart';
 import '../data/database/teacher_notes_dao.dart';
 import '../data/feed_repository.dart';
 import '../data/feed.dart';
+import '../domain/class_videos.dart';
 import '../domain/models.dart';
 import '../domain/teachers.dart';
+import '../services/video_editor_channel.dart';
+import '../services/video_picker_service.dart';
+import '../services/video_storage_service.dart';
+import '../ui/video_playback_handle.dart';
 
 export '../domain/models.dart'
     show isEasternDst, getTodayInNewYork, getNowMinInNewYork;
@@ -564,4 +570,44 @@ final teacherDirectoryProvider = Provider<List<TeacherEntry>>((ref) {
     resolver: ref.watch(teacherResolverProvider),
     today: ref.watch(todayProvider),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Class videos & mark-in/mark-out stitch editor
+
+final videoEditorBridgeProvider = Provider<VideoEditorBridge>(
+  (ref) => MethodChannelVideoEditorBridge(),
+);
+
+final videoPickerServiceProvider = Provider<VideoPickerService>(
+  (ref) => ImagePickerVideoService(),
+);
+
+final videoPlaybackFactoryProvider = Provider<VideoPlaybackFactory>(
+  (ref) => defaultVideoPlaybackFactory,
+);
+
+final videoStorageServiceProvider = Provider<VideoStorageService>((ref) {
+  final service = VideoStorageService(
+    bridge: ref.watch(videoEditorBridgeProvider),
+  );
+  service.cleanupOrphanTempFiles();
+  return service;
+});
+
+final classVideosDaoProvider = Provider<ClassVideosDao>(
+  (ref) => ref.watch(appDatabaseProvider).classVideosDao,
+);
+
+/// Every saved class video, newest first.
+final allClassVideosProvider = StreamProvider<List<ClassVideo>>(
+  (ref) => ref.watch(classVideosDaoProvider).watchAll(),
+  retry: (retryCount, error) => null,
+);
+
+/// All videos linked to [session]'s recurring weekly slot across weeks.
+final videosForSessionProvider =
+    Provider.autoDispose.family<List<ClassVideo>, ClassSession>((ref, session) {
+  final videos = ref.watch(allClassVideosProvider).value ?? const <ClassVideo>[];
+  return videosForSession(session, videos);
 });

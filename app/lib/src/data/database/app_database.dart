@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
+import 'class_videos_dao.dart';
 import 'teacher_notes_dao.dart';
 
 part 'app_database.g.dart';
@@ -53,15 +54,38 @@ class TeacherNotes extends Table {
   DateTimeColumn get updatedAt => dateTime()();
 }
 
+/// App-private dance videos linked to a recurring class slot (v4).
+/// Stores only relative filenames (`videoFileName`, `thumbnailFileName`)
+/// resolved at runtime against ApplicationSupportDirectory.
+@DataClassName('ClassVideoRow')
+class ClassVideos extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get templateId => text()();
+  TextColumn get studioId => text()();
+  IntColumn get weekday => integer()();
+  IntColumn get startMin => integer()();
+  TextColumn get serviceDate => text().nullable()();
+  TextColumn get classTitle => text()();
+  TextColumn get instructor => text()();
+  TextColumn get instructorKey => text().nullable()();
+  TextColumn get label => text().nullable()();
+  TextColumn get videoFileName => text()();
+  TextColumn get thumbnailFileName => text().nullable()();
+  IntColumn get durationMs => integer()();
+  IntColumn get fileSizeBytes => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
 @DriftDatabase(
-  tables: [CachedFeeds, SavedRegimenSlots, UserSettings, TeacherNotes],
-  daos: [TeacherNotesDao],
+  tables: [CachedFeeds, SavedRegimenSlots, UserSettings, TeacherNotes, ClassVideos],
+  daos: [TeacherNotesDao, ClassVideosDao],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -71,6 +95,9 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 3) {
             await m.createTable(teacherNotes);
+          }
+          if (from < 4) {
+            await m.createTable(classVideos);
           }
         },
       );

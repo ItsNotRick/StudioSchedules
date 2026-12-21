@@ -72,5 +72,7 @@
 	<string>Allow access to add dance classes to your calendar.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Used for location autocomplete when adding events to your calendar.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Allow access to choose dance videos from your library to trim and save for your classes.</string>
 </dict>
 </plist>
