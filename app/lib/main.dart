@@ -183,9 +183,12 @@ class CalendarHomeScreen extends ConsumerWidget {
         },
         destinations: [
           for (final view in CalendarViewType.values)
-            NavigationDestination(
-              icon: Icon(view.icon),
-              label: view.label,
+            DefaultTextStyle.merge(
+              textAlign: TextAlign.center,
+              child: NavigationDestination(
+                icon: Icon(view.icon),
+                label: view.label,
+              ),
             ),
         ],
       ),
