@@ -537,4 +537,109 @@ void main() {
     expect(await db.classVideosDao.getAll(), isEmpty);
     expect(savedFile.existsSync(), isFalse);
   });
+
+  testWidgets(
+      'clip tile fits phone width without overflow and supports copy, slowdown, and speedup',
+      (tester) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final session = makeSession();
+    final feed = Feed(
+      today: session.serviceDate,
+      windowStart: session.serviceDate.startOfWeek,
+      sessions: [session],
+      series: const [],
+    );
+
+    final sourceFile = File(p.join(tempDir.path, 'picked_phone.mov'))
+      ..writeAsBytesSync([7, 7, 7]);
+
+    final link = ClassVideoLink.fromSession(session, getTemplate(session.templateId));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          feedProvider.overrideWith(() => _FakeFeedNotifier(feed)),
+          appDatabaseProvider.overrideWithValue(db),
+          videoEditorBridgeProvider.overrideWithValue(bridge),
+          videoStorageServiceProvider.overrideWithValue(storage),
+          videoPlaybackFactoryProvider.overrideWithValue((file) {
+            final handle = _FakePlaybackHandle(120000);
+            lastHandle = handle;
+            return handle;
+          }),
+        ],
+        child: MaterialApp(
+          home: VideoEditorPage(
+            sourcePath: sourceFile.path,
+            link: link,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Mark a clip with longer timestamps (1:05.8 -> 1:45.8) to stress compact layout
+    await lastHandle!.seekTo(const Duration(milliseconds: 65800));
+    await tester.pump();
+    await tester.tap(find.text('Mark In'));
+    await tester.pump();
+    await lastHandle!.seekTo(const Duration(milliseconds: 105800));
+    await tester.pump();
+    await tester.tap(find.text('Mark Out'));
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.widgetWithText(TextField, 'Optional title or note'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+
+    // Compact range format without "Length:" label
+    expect(find.text('1:05.8–1:45.8'), findsOneWidget);
+    expect(find.textContaining('Length:'), findsNothing);
+    expect(find.text('0:40.0'), findsOneWidget);
+    expect(find.text('1x'), findsOneWidget);
+
+    // Slow down clip 1 -> 0.75x -> 0.5x
+    await tester.tap(find.byTooltip('Slow down clip').first);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Slow down clip').first);
+    await tester.pump();
+    expect(find.text('0.5x'), findsOneWidget);
+    expect(find.text('1:20.0'), findsOneWidget);
+
+    // Copy clip -> now 2 clips (so Move up/down buttons appear alongside speed/copy/delete)
+    await tester.tap(find.byTooltip('Copy clip').first);
+    await tester.pump();
+    expect(find.textContaining('Marked clips (2)'), findsOneWidget);
+    expect(find.byTooltip('Move up'), findsNWidgets(2));
+    expect(find.byTooltip('Move down'), findsNWidgets(2));
+
+    // Speed up clip 2 -> 0.75x -> 1x -> 1.25x
+    await tester.tap(find.byTooltip('Speed up clip').last);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Speed up clip').last);
+    await tester.pump();
+    await tester.tap(find.byTooltip('Speed up clip').last);
+    await tester.pump();
+    expect(find.text('1.25x'), findsOneWidget);
+
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+
+    expect(bridge.lastSegments, hasLength(2));
+    expect(bridge.lastSegments![0].startMs, 65800);
+    expect(bridge.lastSegments![0].endMs, 105800);
+    expect(bridge.lastSegments![0].speed, 0.5);
+    expect(bridge.lastSegments![1].startMs, 65800);
+    expect(bridge.lastSegments![1].endMs, 105800);
+    expect(bridge.lastSegments![1].speed, 1.25);
+    expect(tester.takeException(), isNull);
+  });
 }

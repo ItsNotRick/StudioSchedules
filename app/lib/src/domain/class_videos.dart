@@ -204,3 +204,15 @@ String formatFileSize(int bytes) {
   if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
+
+/// Formats a clip playback/export speed multiplier cleanly (`1x`, `0.5x`, `1.25x`, `2x`).
+String formatClipSpeed(double speed) {
+  if ((speed - speed.roundToDouble()).abs() < 0.001) {
+    return '${speed.round()}x';
+  }
+  final s = speed.toStringAsFixed(2);
+  if (s.endsWith('0')) {
+    return '${s.substring(0, s.length - 1)}x';
+  }
+  return '${s}x';
+}

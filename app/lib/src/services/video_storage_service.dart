@@ -98,7 +98,7 @@ class VideoStorageService {
 
       final durationMs = exportResult.durationMs > 0
           ? exportResult.durationMs
-          : segments.fold<int>(0, (sum, s) => sum + s.durationMs);
+          : segments.fold<int>(0, (sum, s) => sum + s.outputDurationMs);
       final fileSizeBytes = exportResult.fileSizeBytes > 0
           ? exportResult.fileSizeBytes
           : await finalFile.length();

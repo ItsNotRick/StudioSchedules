@@ -7,7 +7,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
@@ -25,6 +27,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -269,6 +272,7 @@ class VideoEditorPlugin(private val context: Context) :
         for (seg in segments) {
             val startMs = (seg["startMs"] as? Number)?.toLong() ?: 0L
             val endMs = (seg["endMs"] as? Number)?.toLong() ?: 0L
+            val speed = ((seg["speed"] as? Number)?.toFloat() ?: 1.0f).coerceIn(0.25f, 2.0f)
             if (endMs <= startMs) continue
             val mediaItem = MediaItem.Builder()
                 .setUri(uri)
@@ -280,6 +284,12 @@ class VideoEditorPlugin(private val context: Context) :
                 )
                 .build()
             val itemBuilder = EditedMediaItem.Builder(mediaItem).setEffects(effects)
+            if (abs(speed - 1.0f) > 0.001f) {
+                itemBuilder.setSpeed(object : SpeedProvider {
+                    override fun getSpeed(timeUs: Long): Float = speed
+                    override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+                })
+            }
             if (!hasAudio) {
                 itemBuilder.setRemoveAudio(true)
             }

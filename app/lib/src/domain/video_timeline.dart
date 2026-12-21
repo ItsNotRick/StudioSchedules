@@ -6,23 +6,46 @@ class VideoClipSegment {
     required this.id,
     required this.startMs,
     required this.endMs,
-  }) : assert(startMs >= 0 && endMs > startMs);
+    this.speed = 1.0,
+  }) : assert(startMs >= 0 && endMs > startMs && speed > 0);
+
+  /// Discrete playback/export speed multipliers supported per clip.
+  static const List<double> speedSteps = [
+    0.25,
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    2.0,
+  ];
 
   final String id;
   final int startMs;
   final int endMs;
+  final double speed;
 
+  /// Source span duration in milliseconds (before speed adjustment).
   int get durationMs => endMs - startMs;
 
-  VideoClipSegment copyWith({int? startMs, int? endMs}) => VideoClipSegment(
+  /// Effective duration in milliseconds after applying [speed].
+  int get outputDurationMs => ((endMs - startMs) / speed).round();
+
+  bool get canSlowDown => speed > speedSteps.first;
+  bool get canSpeedUp => speed < speedSteps.last;
+
+  VideoClipSegment copyWith({int? startMs, int? endMs, double? speed}) =>
+      VideoClipSegment(
         id: id,
         startMs: startMs ?? this.startMs,
         endMs: endMs ?? this.endMs,
+        speed: speed ?? this.speed,
       );
 
-  Map<String, int> toChannelMap() => {
+  Map<String, num> toChannelMap() => {
         'startMs': startMs,
         'endMs': endMs,
+        'speed': speed,
       };
 
   @override
@@ -30,10 +53,11 @@ class VideoClipSegment {
       other is VideoClipSegment &&
       other.id == id &&
       other.startMs == startMs &&
-      other.endMs == endMs;
+      other.endMs == endMs &&
+      other.speed == speed;
 
   @override
-  int get hashCode => Object.hash(id, startMs, endMs);
+  int get hashCode => Object.hash(id, startMs, endMs, speed);
 }
 
 /// Immutable editor timeline state supporting an arbitrary number of
@@ -80,7 +104,7 @@ class VideoTimelineState {
 
   /// Total duration of the stitched output in milliseconds.
   int get outputDurationMs =>
-      exportSegments.fold(0, (sum, seg) => sum + seg.durationMs);
+      exportSegments.fold(0, (sum, seg) => sum + seg.outputDurationMs);
 
   int _clamp(int ms) => math.max(0, math.min(totalDurationMs, ms));
 
@@ -159,6 +183,81 @@ class VideoTimelineState {
 
     final nextClips = [...clips];
     nextClips[index] = current.copyWith(startMs: nextStart, endMs: nextEnd);
+    return VideoTimelineState(
+      totalDurationMs: totalDurationMs,
+      clips: nextClips,
+      pendingInMs: pendingInMs,
+      pendingOutMs: pendingOutMs,
+      undoStack: [...undoStack, clips],
+      redoStack: const [],
+      nextClipNumber: nextClipNumber,
+    );
+  }
+
+  /// Duplicates clip [id] right after its current position (undoable).
+  VideoTimelineState duplicateClip(String id) {
+    final index = clips.indexWhere((c) => c.id == id);
+    if (index == -1) return this;
+    final original = clips[index];
+    final copy = VideoClipSegment(
+      id: 'clip_$nextClipNumber',
+      startMs: original.startMs,
+      endMs: original.endMs,
+      speed: original.speed,
+    );
+    final nextClips = [...clips]..insert(index + 1, copy);
+    return VideoTimelineState(
+      totalDurationMs: totalDurationMs,
+      clips: nextClips,
+      pendingInMs: pendingInMs,
+      pendingOutMs: pendingOutMs,
+      undoStack: [...undoStack, clips],
+      redoStack: const [],
+      nextClipNumber: nextClipNumber + 1,
+    );
+  }
+
+  /// Steps clip [id]'s speed down to the next lower value in [VideoClipSegment.speedSteps].
+  VideoTimelineState slowDownClip(String id) {
+    final index = clips.indexWhere((c) => c.id == id);
+    if (index == -1) return this;
+    final current = clips[index];
+    double? target;
+    for (final step in VideoClipSegment.speedSteps.reversed) {
+      if (step < current.speed - 0.001) {
+        target = step;
+        break;
+      }
+    }
+    if (target == null) return this;
+    final nextClips = [...clips];
+    nextClips[index] = current.copyWith(speed: target);
+    return VideoTimelineState(
+      totalDurationMs: totalDurationMs,
+      clips: nextClips,
+      pendingInMs: pendingInMs,
+      pendingOutMs: pendingOutMs,
+      undoStack: [...undoStack, clips],
+      redoStack: const [],
+      nextClipNumber: nextClipNumber,
+    );
+  }
+
+  /// Steps clip [id]'s speed up to the next higher value in [VideoClipSegment.speedSteps].
+  VideoTimelineState speedUpClip(String id) {
+    final index = clips.indexWhere((c) => c.id == id);
+    if (index == -1) return this;
+    final current = clips[index];
+    double? target;
+    for (final step in VideoClipSegment.speedSteps) {
+      if (step > current.speed + 0.001) {
+        target = step;
+        break;
+      }
+    }
+    if (target == null) return this;
+    final nextClips = [...clips];
+    nextClips[index] = current.copyWith(speed: target);
     return VideoTimelineState(
       totalDurationMs: totalDurationMs,
       clips: nextClips,

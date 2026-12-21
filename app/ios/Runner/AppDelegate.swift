@@ -232,6 +232,7 @@ final class VideoEditorPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         for seg in rawSegments {
           let startMs = (seg["startMs"] as? NSNumber)?.int64Value ?? 0
           let endMs = (seg["endMs"] as? NSNumber)?.int64Value ?? 0
+          let speed = min(max((seg["speed"] as? NSNumber)?.doubleValue ?? 1.0, 0.25), 2.0)
           let start = CMTimeMaximum(.zero, CMTime(value: startMs, timescale: 1000))
           let end = CMTimeMinimum(assetDuration, CMTime(value: endMs, timescale: 1000))
           let rangeDuration = CMTimeSubtract(end, start)
@@ -240,6 +241,8 @@ final class VideoEditorPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           }
           let timeRange = CMTimeRange(start: start, duration: rangeDuration)
           try compVideoTrack.insertTimeRange(timeRange, of: srcVideoTrack, at: cursor)
+
+          var audioInsertedDuration: CMTime?
           if let audioSrc = srcAudioTrack, let audioDst = compAudioTrack {
             let audioRange = CMTimeRange(
               start: start,
@@ -247,9 +250,27 @@ final class VideoEditorPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             )
             if CMTimeCompare(audioRange.duration, .zero) > 0 {
               try? audioDst.insertTimeRange(audioRange, of: audioSrc, at: cursor)
+              audioInsertedDuration = audioRange.duration
             }
           }
-          cursor = CMTimeAdd(cursor, rangeDuration)
+
+          if abs(speed - 1.0) > 0.001 {
+            let scaledVideoDuration = CMTimeMultiplyByFloat64(rangeDuration, multiplier: 1.0 / speed)
+            compVideoTrack.scaleTimeRange(
+              CMTimeRange(start: cursor, duration: rangeDuration),
+              toDuration: scaledVideoDuration
+            )
+            if let audioDst = compAudioTrack, let audioDuration = audioInsertedDuration {
+              let scaledAudioDuration = CMTimeMultiplyByFloat64(audioDuration, multiplier: 1.0 / speed)
+              audioDst.scaleTimeRange(
+                CMTimeRange(start: cursor, duration: audioDuration),
+                toDuration: scaledAudioDuration
+              )
+            }
+            cursor = CMTimeAdd(cursor, scaledVideoDuration)
+          } else {
+            cursor = CMTimeAdd(cursor, rangeDuration)
+          }
           insertedCount += 1
         }
       } catch {
@@ -282,6 +303,7 @@ final class VideoEditorPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       exportSession.outputURL = outputURL
       exportSession.outputFileType = .mp4
       exportSession.shouldOptimizeForNetworkUse = true
+      exportSession.audioTimePitchAlgorithm = .timeDomain
 
       self.exportLock.lock()
       self.exportCancelled = false

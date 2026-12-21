@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyc_dance_calendar/src/domain/class_videos.dart';
 import 'package:nyc_dance_calendar/src/domain/video_timeline.dart';
 
 void main() {
@@ -118,6 +119,65 @@ void main() {
         positionMs: 12000,
       );
       expect(endOfLast.shouldStop, isTrue);
+    });
+
+    test('supports duplicateClip, slowDownClip, speedUpClip, bounds, and undo/redo',
+        () {
+      var state = const VideoTimelineState(totalDurationMs: 30000)
+          .markIn(1000)
+          .markOut(5000); // 4000ms source span at 1.0x
+      final origId = state.clips.single.id;
+      expect(state.outputDurationMs, 4000);
+      expect(state.clips.single.toChannelMap()['speed'], 1.0);
+
+      // Slow down to 0.75x then 0.5x
+      state = state.slowDownClip(origId);
+      expect(state.clips.single.speed, 0.75);
+      state = state.slowDownClip(origId);
+      expect(state.clips.single.speed, 0.5);
+      expect(state.outputDurationMs, 8000);
+      expect(state.clips.single.toChannelMap()['speed'], 0.5);
+
+      // Duplicate preserves startMs, endMs, speed, inserts immediately after
+      state = state.duplicateClip(origId);
+      expect(state.clips, hasLength(2));
+      expect(state.clips[1].id, isNot(origId));
+      expect(state.clips[1].startMs, 1000);
+      expect(state.clips[1].endMs, 5000);
+      expect(state.clips[1].speed, 0.5);
+      expect(state.outputDurationMs, 16000);
+
+      // Speed up copy to 2.0x and clamp at max
+      final copyId = state.clips[1].id;
+      for (var i = 0; i < 10; i++) {
+        state = state.speedUpClip(copyId);
+      }
+      expect(state.clips[1].speed, 2.0);
+      expect(state.clips[1].canSpeedUp, isFalse);
+      expect(state.clips[1].outputDurationMs, 2000);
+      expect(state.outputDurationMs, 10000);
+
+      // Slow down original to min clamp
+      for (var i = 0; i < 10; i++) {
+        state = state.slowDownClip(origId);
+      }
+      expect(state.clips[0].speed, 0.25);
+      expect(state.clips[0].canSlowDown, isFalse);
+
+      // Undo reverts last speed change
+      state = state.undo();
+      expect(state.clips[0].speed, 0.5);
+      state = state.redo();
+      expect(state.clips[0].speed, 0.25);
+
+      // Format helper
+      expect(formatClipSpeed(0.25), '0.25x');
+      expect(formatClipSpeed(0.5), '0.5x');
+      expect(formatClipSpeed(0.75), '0.75x');
+      expect(formatClipSpeed(1.0), '1x');
+      expect(formatClipSpeed(1.25), '1.25x');
+      expect(formatClipSpeed(1.5), '1.5x');
+      expect(formatClipSpeed(2.0), '2x');
     });
   });
 }

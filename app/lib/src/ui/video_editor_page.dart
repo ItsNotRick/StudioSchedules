@@ -59,6 +59,7 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
   String? _loadError;
   bool _previewStitched = false;
   int _stitchedClipIndex = 0;
+  double _appliedPreviewSpeed = 1.0;
   bool _isExporting = false;
   double _exportProgress = 0.0;
   bool _savedCompleted = false;
@@ -121,6 +122,12 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
     }
   }
 
+  void _syncPreviewSpeed(double target) {
+    if ((target - _appliedPreviewSpeed).abs() <= 0.001) return;
+    _appliedPreviewSpeed = target;
+    _player?.setPlaybackSpeed(target);
+  }
+
   void _onPlaybackTick() {
     final handle = _player;
     final timeline = _timeline;
@@ -136,10 +143,14 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
     if (step.shouldStop) {
       handle.pause();
       _stitchedClipIndex = 0;
+      _syncPreviewSpeed(1.0);
       handle.seekTo(Duration(milliseconds: timeline.clips.first.startMs));
     } else if (step.seekToMs != null) {
       _stitchedClipIndex = step.clipIndex;
+      _syncPreviewSpeed(timeline.clips[step.clipIndex].speed);
       handle.seekTo(Duration(milliseconds: step.seekToMs!));
+    } else {
+      _syncPreviewSpeed(timeline.clips[step.clipIndex].speed);
     }
   }
 
@@ -180,11 +191,14 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
     } else {
       if (_previewStitched && timeline.clips.isNotEmpty) {
         _stitchedClipIndex = 0;
-        final firstStart = timeline.clips.first.startMs;
+        final firstClip = timeline.clips.first;
         final pos = handle.state.value.position.inMilliseconds;
-        if (pos < firstStart || pos >= timeline.clips.last.endMs) {
-          await handle.seekTo(Duration(milliseconds: firstStart));
+        if (pos < firstClip.startMs || pos >= timeline.clips.last.endMs) {
+          await handle.seekTo(Duration(milliseconds: firstClip.startMs));
         }
+        _syncPreviewSpeed(firstClip.speed);
+      } else {
+        _syncPreviewSpeed(1.0);
       }
       await handle.play();
     }
@@ -525,20 +539,18 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
                     _previewStitched = v;
                     _stitchedClipIndex = 0;
                   });
+                  if (!v) {
+                    _syncPreviewSpeed(1.0);
+                  }
                 },
               ),
             ],
             const Divider(height: 24),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  timeline.hasClips
-                      ? 'Marked clips (${timeline.clips.length}) · ${formatPreciseDurationMs(timeline.outputDurationMs)} total'
-                      : 'No clips marked · Done saves full video (${formatPreciseDurationMs(timeline.outputDurationMs)})',
-                  style: theme.textTheme.titleSmall,
-                ),
-              ],
+            Text(
+              timeline.hasClips
+                  ? 'Marked clips (${timeline.clips.length}) · ${formatPreciseDurationMs(timeline.outputDurationMs)} total'
+                  : 'No clips marked · Done saves full video (${formatPreciseDurationMs(timeline.outputDurationMs)})',
+              style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
             if (!timeline.hasClips)
@@ -553,6 +565,22 @@ class _VideoEditorPageState extends ConsumerState<VideoEditorPage> {
                   totalCount: timeline.clips.length,
                   clip: timeline.clips[i],
                   onTap: () => _seekToMs(timeline.clips[i].startMs),
+                  onSlowDown: timeline.clips[i].canSlowDown
+                      ? () => setState(
+                            () => _timeline =
+                                _timeline!.slowDownClip(timeline.clips[i].id),
+                          )
+                      : null,
+                  onSpeedUp: timeline.clips[i].canSpeedUp
+                      ? () => setState(
+                            () => _timeline =
+                                _timeline!.speedUpClip(timeline.clips[i].id),
+                          )
+                      : null,
+                  onCopy: () => setState(
+                    () => _timeline =
+                        _timeline!.duplicateClip(timeline.clips[i].id),
+                  ),
                   onMoveUp: i > 0
                       ? () => setState(
                             () => _timeline = _timeline!.reorderClip(i, i - 1),
@@ -725,6 +753,9 @@ class _ClipTile extends StatelessWidget {
     required this.totalCount,
     required this.clip,
     required this.onTap,
+    required this.onSlowDown,
+    required this.onSpeedUp,
+    required this.onCopy,
     required this.onMoveUp,
     required this.onMoveDown,
     required this.onDelete,
@@ -734,46 +765,141 @@ class _ClipTile extends StatelessWidget {
   final int totalCount;
   final VideoClipSegment clip;
   final VoidCallback onTap;
+  final VoidCallback? onSlowDown;
+  final VoidCallback? onSpeedUp;
+  final VoidCallback onCopy;
   final VoidCallback? onMoveUp;
   final VoidCallback? onMoveDown;
   final VoidCallback onDelete;
 
+  static const _compactButtonConstraints = BoxConstraints(
+    minWidth: 28,
+    minHeight: 32,
+  );
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isSpeedModified = (clip.speed - 1.0).abs() > 0.001;
+
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 3),
-      child: ListTile(
-        dense: true,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: onTap,
-        leading: CircleAvatar(
-          radius: 14,
-          child: Text('${index + 1}', style: const TextStyle(fontSize: 12)),
-        ),
-        title: Text(
-          '${formatPreciseDurationMs(clip.startMs)} → ${formatPreciseDurationMs(clip.endMs)}',
-        ),
-        subtitle: Text('Length: ${formatPreciseDurationMs(clip.durationMs)}'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (totalCount > 1) ...[
-              IconButton(
-                tooltip: 'Move up',
-                icon: const Icon(Icons.arrow_upward, size: 18),
-                onPressed: onMoveUp,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 11,
+                child: Text(
+                  '${index + 1}',
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${formatPreciseDurationMs(clip.startMs)}–${formatPreciseDurationMs(clip.endMs)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    Text(
+                      formatPreciseDurationMs(clip.outputDurationMs),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.hintColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Slow down clip',
+                      icon: const Icon(Icons.remove, size: 16),
+                      padding: EdgeInsets.zero,
+                      constraints: _compactButtonConstraints,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onSlowDown,
+                    ),
+                    Text(
+                      formatClipSpeed(clip.speed),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isSpeedModified
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Speed up clip',
+                      icon: const Icon(Icons.add, size: 16),
+                      padding: EdgeInsets.zero,
+                      constraints: _compactButtonConstraints,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onSpeedUp,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 2),
               IconButton(
-                tooltip: 'Move down',
-                icon: const Icon(Icons.arrow_downward, size: 18),
-                onPressed: onMoveDown,
+                tooltip: 'Copy clip',
+                icon: const Icon(Icons.content_copy, size: 16),
+                padding: EdgeInsets.zero,
+                constraints: _compactButtonConstraints,
+                visualDensity: VisualDensity.compact,
+                onPressed: onCopy,
+              ),
+              if (totalCount > 1) ...[
+                IconButton(
+                  tooltip: 'Move up',
+                  icon: const Icon(Icons.arrow_upward, size: 16),
+                  padding: EdgeInsets.zero,
+                  constraints: _compactButtonConstraints,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onMoveUp,
+                ),
+                IconButton(
+                  tooltip: 'Move down',
+                  icon: const Icon(Icons.arrow_downward, size: 16),
+                  padding: EdgeInsets.zero,
+                  constraints: _compactButtonConstraints,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onMoveDown,
+                ),
+              ],
+              IconButton(
+                tooltip: 'Remove clip',
+                icon: const Icon(Icons.delete_outline, size: 16),
+                padding: EdgeInsets.zero,
+                constraints: _compactButtonConstraints,
+                visualDensity: VisualDensity.compact,
+                onPressed: onDelete,
               ),
             ],
-            IconButton(
-              tooltip: 'Remove clip',
-              icon: const Icon(Icons.delete_outline, size: 18),
-              onPressed: onDelete,
-            ),
-          ],
+          ),
         ),
       ),
     );
