@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyc_dance_calendar/main.dart';
@@ -283,5 +284,27 @@ void main() {
 
     expect(find.text('Teacher Substitute'), findsOneWidget);
     expect(find.text('Book on Ailey'), findsOneWidget);
+  });
+
+  testWidgets('Bottom navigation bar labels are center-aligned',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(_app(() async => fixtureFeed()));
+    await tester.pumpAndSettle();
+
+    final navBar = find.byType(NavigationBar);
+    for (final view in CalendarViewType.values) {
+      final labelFinder = find.descendant(
+        of: navBar,
+        matching: find.text(view.label),
+      );
+      expect(labelFinder, findsOneWidget);
+      final paragraph = tester.renderObject<RenderParagraph>(labelFinder);
+      expect(paragraph.textAlign, TextAlign.center);
+    }
   });
 }
